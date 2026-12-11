@@ -172,3 +172,5 @@ cython_debug/
 
 media/
 .env
+.env.paymongo-sandbox
+paymongo-sandbox.sqlite3*

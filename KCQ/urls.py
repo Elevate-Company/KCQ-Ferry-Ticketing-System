@@ -12,6 +12,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),  # Admin URL
     path('api/', include(api_urls)),
     path('api/auth/', include(auth_urls)),
+    path('api/public/', include('website.urls')),  # passenger website (no login)
 
     # swagger
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),

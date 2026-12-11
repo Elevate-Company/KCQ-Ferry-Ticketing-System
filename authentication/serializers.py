@@ -17,10 +17,6 @@ class AdminLoginSerializer(serializers.ModelSerializer):
         model = Account
         fields = ('username', 'password', 'token')
 
-class EmployeeLoginSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True)
-    employee_number = serializers.CharField(required=False, allow_null=True)
-
-    class Meta:
-        model = Account
-        fields = ('employee_number', 'password')
+class EmployeeLoginSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)

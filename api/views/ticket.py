@@ -216,6 +216,36 @@ class TicketViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
             
+    def destroy(self, request, *args, **kwargs):
+        """
+        Log a delete request instead of deleting: a ticket is a sales record.
+        Same as passengers - only an administrator deletes, from Django admin.
+        """
+        ticket = self.get_object()
+        reason = str(request.data.get('reason', '')).strip()
+        if not reason:
+            return Response(
+                {"detail": "Give a reason for deleting this ticket."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        Log.objects.create(
+            user=request.user,
+            action='DELETE',
+            model_name='Ticket',
+            object_id=str(ticket.ticket_number),
+            details=(
+                f"Delete requested for ticket {ticket.ticket_number} "
+                f"({ticket.passenger.name}, seat {ticket.seat_number}, {ticket.boarding_status}). "
+                f"Reason: {reason[:500]}"
+            ),
+            ip_address=self.get_client_ip(request),
+        )
+        return Response(
+            {"detail": "Delete request has been logged. Administrator will review the request."},
+            status=status.HTTP_200_OK,
+        )
+
     def get_client_ip(self, request):
         x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
         if x_forwarded_for:

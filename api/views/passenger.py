@@ -84,9 +84,17 @@ class PassengerViewSet(viewsets.ModelViewSet):
             ticket = Ticket.objects.get(ticket_number=ticket_number, passenger=passenger)
             
             # Check rules for status updates
-            # Only allow changing from NOT_BOARDED to CANCELLED, or NOT_BOARDED to BOARDED
+            # Nothing changes once a ticket is BOARDED.
             if ticket.boarding_status == 'BOARDED' and boarding_status != 'BOARDED':
                 return Response({"detail": "Cannot change status once BOARDED."}, status=status.HTTP_400_BAD_REQUEST)
+
+            # BOARDED is set only by scanning the ticket (POST /api/tickets/validate-scan/),
+            # never by hand from here.
+            if boarding_status == 'BOARDED' and ticket.boarding_status != 'BOARDED':
+                return Response(
+                    {"detail": "Only the ticket scanner can mark a ticket as boarded."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             
             # Update the ticket's boarding status and save
             ticket.boarding_status = boarding_status

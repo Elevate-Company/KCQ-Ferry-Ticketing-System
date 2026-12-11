@@ -5,8 +5,9 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import status
 
-from api.models import Trip, Ticket
+from api.models import Trip
 from api.serializers import TripSerializer
+from website.services import seat_numbers, taken_seats
 
 @extend_schema(tags=["Trip"])
 class TripViewSet(viewsets.ModelViewSet):
@@ -21,12 +22,8 @@ class TripViewSet(viewsets.ModelViewSet):
         """
         try:
             trip = self.get_object()
-            booked_tickets = Ticket.objects.filter(
-                trip=trip,
-                # Only include tickets that are not cancelled
-                boarding_status__in=['BOARDED', 'CHECKED_IN', 'NOT_BOARDED']
-            )
-            booked_seats = [ticket.seat_number for ticket in booked_tickets if ticket.seat_number]
+            taken = taken_seats(trip)
+            booked_seats = [seat for seat in seat_numbers(trip) if seat in taken]
             
             return Response({
                 'trip_id': trip.id,

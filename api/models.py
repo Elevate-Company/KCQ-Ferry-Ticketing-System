@@ -1,4 +1,5 @@
-from django.db import models
+from django.db import models, transaction
+from django.core.exceptions import ValidationError
 from decimal import Decimal
 from django.core.files.base import ContentFile
 from io import BytesIO
@@ -26,6 +27,8 @@ class Trip(models.Model):
     departure_time = models.DateTimeField()
     arrival_time = models.DateTimeField()
     available_seats = models.PositiveIntegerField()
+    # Different routes on the same sailing share numbered seats.
+    sailing_group = models.UUIDField(null=True, blank=True, db_index=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     created_by = models.ForeignKey(Account, on_delete=models.CASCADE)
@@ -84,6 +87,8 @@ class Ticket(models.Model):
         ('CASH', 'Cash'),
         ('GCASH', 'GCash'),
         ('MAYA', 'Maya'),
+        ('CARD', 'Card'),  # online bookings paid by credit/debit card (website app)
+        ('QRPH', 'QR Ph'),
     ]
 
     BOARDING_STATUS_CHOICES = [
@@ -92,12 +97,15 @@ class Ticket(models.Model):
         ('CANCELLED', 'Cancelled'),
     ]
 
+    # One base fare for every route. Reports sum the discounted ticket price.
+    BASE_FARE = Decimal('480.00')
+
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE)
     passenger = models.ForeignKey(Passenger, on_delete=models.CASCADE)
     ticket_number = models.CharField(max_length=50, unique=True)
     seat_number = models.CharField(max_length=10, blank=True, null=True)
     age_group = models.CharField(max_length=7, choices=AGE_GROUP_CHOICES)
-    price = models.DecimalField(max_digits=10, decimal_places=2, default=400.00)
+    price = models.DecimalField(max_digits=10, decimal_places=2, default=BASE_FARE)
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     payment_method = models.CharField(max_length=5, choices=PAYMENT_METHOD_CHOICES, default='CASH')
     payment_reference = models.CharField(max_length=50, blank=True, null=True, help_text="Reference number for online payments")
@@ -120,17 +128,19 @@ class Ticket(models.Model):
     def __str__(self):
         return f"Ticket {self.ticket_number} for {self.passenger.name}"
 
+    FARE_MULTIPLIER = {
+        'adult': Decimal('1.00'),
+        'student': Decimal('0.80'),  # 20% off
+        'senior': Decimal('0.80'),   # 20% off
+        'child': Decimal('0.50'),    # 4-10 years, 50% off
+        'infant': Decimal('0.00'),   # 1-3 years, free
+    }
+
     def calculate_discount(self):
-        if self.age_group == 'student':
-            self.discount = self.price * Decimal('0.20')
-        elif self.age_group == 'senior':
-            self.discount = self.price * Decimal('0.20')
-        elif self.age_group == 'child':
-            self.discount = self.price * Decimal('0.50')
-        elif self.age_group == 'infant':
-            self.discount = self.price * Decimal('0.100')
-        else:
-            self.discount = Decimal('0.00')
+        """Set price and discount from the age group, so the server decides the fare."""
+        multiplier = self.FARE_MULTIPLIER.get(self.age_group, Decimal('1.00'))
+        self.price = (self.BASE_FARE * multiplier).quantize(Decimal('0.01'))
+        self.discount = self.BASE_FARE - self.price
 
     # Commenting out QR code generation methods
     # def generate_qr_code(self):
@@ -158,8 +168,26 @@ class Ticket(models.Model):
     #         return self.qr_code.url
     #     return None
 
-    def save(self, *args, **kwargs):
-        self.calculate_discount()
+    def save(self, *args, booking=None, **kwargs):
+        # Price the ticket only when it is sold. Later saves (boarding status,
+        # baggage) must not rewrite what a passenger already paid.
+        if self._state.adding:
+            self.calculate_discount()
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None and not {'trip', 'trip_id', 'seat_number'}.intersection(update_fields):
+            return super().save(*args, **kwargs)
+
+        if self.trip.sailing_group:
+            from website.services import lock_seat_pools, seat_numbers, taken_seats
+
+            with transaction.atomic():
+                trip = lock_seat_pools([self.trip_id])[self.trip_id]
+                if self.seat_number not in seat_numbers(trip):
+                    raise ValidationError({'seat_number': 'Choose a valid seat for this sailing.'})
+                if self.seat_number in taken_seats(trip, exclude_booking=booking, exclude_ticket_id=self.pk):
+                    raise ValidationError({'seat_number': f'Seat {self.seat_number} has already been taken on this sailing.'})
+                return super().save(*args, **kwargs)
+
         super().save(*args, **kwargs)  # Save without QR code generation
 
     class Meta:

@@ -1,0 +1,28 @@
+Your booking is confirmed.
+
+Booking reference: {{ booking.reference }}
+Total paid: {{ total }}
+{% for t in tickets %}
+------------------------------------------------------------
+{{ t.name }} ({{ t.type }})
+Ticket number: {{ t.number }}
+{{ t.route }}
+{{ t.when }}
+Seat {{ t.seat }}
+{% endfor %}
+------------------------------------------------------------
+
+Each ticket's QR code is attached. Show it on your phone at the gate, or print it.
+You can also open your e-tickets any time at {{ find_url }}
+with your booking reference and this email address.
+
+Before you travel
+- Arrive at the port at least 30 minutes before departure.
+- Bring a valid photo ID. Students and senior citizens must show their ID, or the
+  discount is charged at boarding.
+- Each passenger can bring 7 kg of baggage for free. Excess baggage is PHP 50.00 per kg,
+  paid at the port.
+{% if contact %}
+Questions? {% if contact.hotline %}Call {{ contact.hotline }}{% endif %}{% if contact.email %}{% if contact.hotline %} or email{% else %}Email{% endif %} {{ contact.email }}{% endif %}.
+{% endif %}
+KCQ Express

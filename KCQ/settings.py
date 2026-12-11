@@ -22,7 +22,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.environ.get("SECRET_KEY", "1231231qweqwe")
-DEBUG = True  # Set DEBUG to True for development
+DEBUG = os.getenv('DJANGO_DEBUG', 'true').lower() == 'true'
 
 ALLOWED_HOSTS = os.environ.get(
     "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1"
@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     # internal apps
     'authentication',
     'api',
+    'website',  # public passenger website: content, online booking, payments
 
     # 3rd party apps
     'rest_framework',
@@ -125,6 +126,12 @@ REST_FRAMEWORK = {
         'rest_framework.filters.SearchFilter',
         'rest_framework.filters.OrderingFilter',
     ],
+    # Only views that set throttle_scope are throttled (the public website API).
+    'DEFAULT_THROTTLE_RATES': {
+        'public': '240/min',
+        'booking': '30/min',
+        'lookup': '10/min',
+    },
 }
 
 # Internationalization
@@ -157,7 +164,13 @@ CORS_ORIGIN_WHITELIST = (
     'http://localhost:3000',
     'http://127.0.0.1:3000',
     'https://kcq-express.co',
-)
+    # Public passenger website (KCQ-Website, Vite dev server)
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+) + tuple(o for o in os.getenv('WEBSITE_CORS_ORIGINS', '').split(',') if o)
+
+from corsheaders.defaults import default_headers  # noqa: E402
+CORS_ALLOW_HEADERS = (*default_headers, 'x-booking-key')
 
 SECURE_CROSS_ORIGIN_OPENER_POLICY = None
 
@@ -191,3 +204,30 @@ JAZZMIN_SETTINGS = {
     "welcome_sign": "Welcome to KCQ Express Ticketing Management System",
     # "site_logo": "images/kcq-logo.png",
 }
+
+# --- Public passenger website (website app) ---------------------------------
+# Where the passenger site runs; used for payment return links and e-ticket emails.
+WEBSITE_URL = os.getenv('WEBSITE_URL', 'http://localhost:5173').rstrip('/')
+# Seats are held this long while a passenger pays.
+BOOKING_HOLD_MINUTES = int(os.getenv('BOOKING_HOLD_MINUTES', '15'))
+# Online sales close this many minutes before departure (buy at the port after that).
+ONLINE_BOOKING_CUTOFF_MINUTES = int(os.getenv('ONLINE_BOOKING_CUTOFF_MINUTES', '60'))
+MAX_PASSENGERS_PER_BOOKING = 10
+# 'paymongo' = real GCash / Maya / card payments through PayMongo.
+# 'test'     = fake checkout page for local development. run-dev.bat sets it; it also needs DEBUG.
+# unset      = online booking is off (the site says to buy at the port).
+PAYMENT_GATEWAY = os.getenv('PAYMENT_GATEWAY', '')
+PAYMONGO_SECRET_KEY = os.getenv('PAYMONGO_SECRET_KEY', '')
+PAYMONGO_WEBHOOK_SECRET = os.getenv('PAYMONGO_WEBHOOK_SECRET', '')
+PAYMONGO_PAYMENT_METHODS = tuple(
+    code.strip() for code in os.getenv('PAYMONGO_PAYMENT_METHODS', 'gcash,paymaya,card').split(',') if code.strip()
+)
+
+# E-ticket emails. Without SMTP settings they are printed in the runserver console.
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'localhost')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'true').lower() == 'true'
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'KCQ Express <no-reply@kcq-express.co>')

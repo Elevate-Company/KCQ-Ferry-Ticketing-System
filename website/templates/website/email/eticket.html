@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Your KCQ Express e-tickets</title></head>
+<body style="margin:0;padding:0;background:#EDF0F9;font-family:Arial,Helvetica,sans-serif;color:#111826">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EDF0F9;padding:24px 12px">
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid #D4DBE6;border-radius:14px">
+  <tr><td style="background:#091057;color:#F8FAFC;padding:20px 24px;border-radius:14px 14px 0 0;font-size:18px;font-weight:bold">KCQ Express</td></tr>
+  <tr><td style="padding:24px">
+    <p style="margin:0 0 4px;font-size:22px;font-weight:bold">Your booking is confirmed</p>
+    <p style="margin:0 0 20px;color:#364050;font-size:15px">Booking reference <strong style="color:#111826">{{ booking.reference }}</strong> · Total paid {{ total }}</p>
+    {% for t in tickets %}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #D4DBE6;border-radius:10px;margin-bottom:12px">
+      <tr><td style="padding:14px 16px">
+        <p style="margin:0;font-size:16px;font-weight:bold">{{ t.name }} <span style="font-weight:normal;color:#646A76">· {{ t.type }}</span></p>
+        <p style="margin:6px 0 0;font-size:15px">{{ t.route }}</p>
+        <p style="margin:2px 0 0;font-size:14px;color:#364050">{{ t.when }} · Seat {{ t.seat }}</p>
+        <p style="margin:8px 0 0;font-size:13px;color:#646A76">Ticket number <strong style="color:#111826;font-family:monospace;font-size:14px">{{ t.number }}</strong> · QR code attached as {{ t.number }}.png</p>
+      </td></tr>
+    </table>
+    {% endfor %}
+    <p style="margin:16px 0 0;font-size:14px;color:#364050">Show each QR code on your phone at the gate, or print it. You can open your e-tickets any time from <a href="{{ find_url }}" style="color:#233EC7">Find my booking</a> with your booking reference and this email address.</p>
+    <p style="margin:20px 0 6px;font-size:15px;font-weight:bold">Before you travel</p>
+    <ul style="margin:0;padding-left:20px;font-size:14px;color:#364050;line-height:22px">
+      <li>Arrive at the port at least 30 minutes before departure.</li>
+      <li>Bring a valid photo ID. Students and senior citizens must show their ID, or the discount is charged at boarding.</li>
+      <li>Each passenger can bring 7 kg of baggage for free. Excess baggage is ₱50.00 per kg, paid at the port.</li>
+    </ul>
+    {% if contact %}{% if contact.hotline or contact.email %}
+    <p style="margin:20px 0 0;font-size:13px;color:#646A76">Questions? {% if contact.hotline %}Call {{ contact.hotline }}{% endif %}{% if contact.email %}{% if contact.hotline %} or email{% else %}Email{% endif %} <a href="mailto:{{ contact.email }}" style="color:#233EC7">{{ contact.email }}</a>{% endif %}.</p>
+    {% endif %}{% endif %}
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
