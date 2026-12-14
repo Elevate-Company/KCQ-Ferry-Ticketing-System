@@ -29,6 +29,10 @@ ALLOWED_HOSTS = os.environ.get(
 ).split(  # noqa: E501
     ","
 )  # noqa: E501
+# On Render, accept its own domain (e.g. kcq-backend.onrender.com) automatically.
+RENDER_EXTERNAL_HOSTNAME = os.getenv('RENDER_EXTERNAL_HOSTNAME')
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 
 # Application definition
@@ -56,6 +60,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # serves admin CSS/JS where there is no Nginx (Render)
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -145,14 +150,13 @@ STATIC_URL = "/static/"
 STATICFILES_STORAGE = 'django.contrib.staticfiles.storage.StaticFilesStorage'
 
 # Always use paths within the project directory
-STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
-STATICFILES_DIRS = [
-    os.path.join(BASE_DIR, "static"),
-]
+# (in production, .env points these at folders Nginx can read, e.g. /var/www/kcq/...)
+STATIC_ROOT = os.getenv('DJANGO_STATIC_ROOT') or os.path.join(BASE_DIR, "staticfiles")
+STATICFILES_DIRS = [d for d in [os.path.join(BASE_DIR, "static")] if os.path.isdir(d)]
 
 # media
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = os.getenv('DJANGO_MEDIA_ROOT') or BASE_DIR / 'media'
 
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -181,7 +185,15 @@ CSRF_TRUSTED_ORIGINS = [
     'https://3.106.206.245',
     'http://localhost:3000',
     'http://127.0.0.1:3000',
-]
+] + [o for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o]
+if RENDER_EXTERNAL_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_EXTERNAL_HOSTNAME}')
+
+# Behind Nginx with HTTPS: trust its X-Forwarded-Proto header so Django knows the request was secure.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 
 SPECTACULAR_SETTINGS = {

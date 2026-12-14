@@ -1,0 +1,24 @@
+# Nginx: passenger website (static files built by deploy.sh). server-setup.sh fills in __WEBSITE_DOMAIN__.
+server {
+    listen 80;
+    server_name __WEBSITE_DOMAIN__ www.__WEBSITE_DOMAIN__;
+
+    server_tokens off;
+    root /var/www/kcq-website;
+    index index.html;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    # Built files have hashed names, so they can be cached for a long time.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # Single-page app: every other path loads index.html.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

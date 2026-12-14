@@ -1,11 +1,13 @@
 [Unit]
-Description=KCQ site
+Description=KCQ Express backend (gunicorn)
 Requires=postgresql.service
+After=network.target postgresql.service
 
 [Service]
 Type=simple
+User=ubuntu
 WorkingDirectory=/home/ubuntu/KCQ-Ferry-Ticketing-System
-ExecStart=/home/ubuntu/KCQ-Ferry-Ticketing-System/venv/bin/gunicorn -b 0.0.0.0:8080 KCQ.wsgi:application
+ExecStart=/home/ubuntu/KCQ-Ferry-Ticketing-System/venv/bin/gunicorn --workers 3 --bind 127.0.0.1:8080 --timeout 60 KCQ.wsgi:application
 Restart=always
 
 [Install]

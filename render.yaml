@@ -1,0 +1,63 @@
+# Render Blueprint: free backend + free PostgreSQL for TESTING.
+# Render dashboard → New → Blueprint → pick this repo (branch master).
+# Free limits: sleeps after ~15 min idle, uploaded files are lost on redeploy, no cron job.
+services:
+  - type: web
+    name: kcq-backend
+    runtime: python
+    plan: free
+    region: singapore
+    branch: master
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    # Free plan has no pre-deploy step, so migrations run at start.
+    startCommand: >-
+      python manage.py migrate --noinput &&
+      python manage.py seed_website --demo &&
+      (python manage.py createsuperuser --noinput || true) &&
+      gunicorn KCQ.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # TESTING ONLY: debug mode is needed for the fake payment page and demo trips.
+      # Set to "false" (and use PayMongo) before real passengers use it.
+      - key: DJANGO_DEBUG
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: localhost
+      # First admin login (staff app + /admin/). Set both in the dashboard when Render asks.
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false
+      - key: DJANGO_SUPERUSER_EMAIL
+        value: admin@example.com
+      # Your Vercel URLs, comma-separated, e.g. https://kcq-website.vercel.app,https://kcq-staff.vercel.app
+      - key: WEBSITE_CORS_ORIGINS
+        sync: false
+      - key: CSRF_TRUSTED_ORIGINS
+        sync: false
+      # The passenger website's Vercel URL (payment return links and emails point here).
+      - key: WEBSITE_URL
+        sync: false
+      # Fake checkout page, no real money. Change to paymongo + keys when ready.
+      - key: PAYMENT_GATEWAY
+        value: test
+      - key: DB_NAME
+        fromDatabase: { name: kcq-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: kcq-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: kcq-db, property: password }
+      - key: DB_HOST
+        fromDatabase: { name: kcq-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: kcq-db, property: port }
+
+databases:
+  - name: kcq-db
+    plan: free
+    region: singapore
+    databaseName: kcq
+    user: kcq

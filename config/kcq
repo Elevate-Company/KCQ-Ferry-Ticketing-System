@@ -1,8 +1,10 @@
+# Nginx: backend API + Django admin. server-setup.sh fills in __API_DOMAIN__ and certbot adds HTTPS.
 server {
     listen 80;
-    server_name api.kcq-express.co;
+    server_name __API_DOMAIN__;
 
     server_tokens off;
+    client_max_body_size 10M;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -10,6 +12,14 @@ server {
 
     location = / {
         rewrite ^ /admin redirect;
+    }
+
+    location /static/ {
+        alias /var/www/kcq/staticfiles/;
+    }
+
+    location /media/ {
+        alias /var/www/kcq/media/;
     }
 
     location / {
@@ -22,10 +32,6 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Host $http_host;
         proxy_redirect off;
-        proxy_pass http://0.0.0.0:8080;
-    }
-
-    location /static/ {
-        alias /var/www/kcq/staticfiles/;
+        proxy_pass http://127.0.0.1:8080;
     }
 }
