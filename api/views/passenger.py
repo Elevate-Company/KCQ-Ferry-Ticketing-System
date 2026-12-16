@@ -1,3 +1,4 @@
+from django.db.models import Count
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
@@ -16,8 +17,8 @@ class PassengerViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         """Retrieve all passengers with total count."""
-        passengers = Passenger.objects.all()
-        total_passengers = passengers.count()  # Get total count of passengers
+        passengers = list(Passenger.objects.annotate(ticket_count=Count('ticket')).order_by('id'))
+        total_passengers = len(passengers)
 
         # Serialize the passengers data
         serializer = PassengerSerializer(passengers, many=True)
@@ -109,6 +110,8 @@ class PassengerViewSet(viewsets.ModelViewSet):
     def get_tickets(self, request, pk=None):
         """Get all tickets for a specific passenger."""
         passenger = self.get_object()
-        tickets = Ticket.objects.filter(passenger=passenger)
+        tickets = Ticket.objects.filter(passenger=passenger).select_related(
+            'trip__ferry_boat', 'trip__created_by', 'passenger', 'created_by', 'baggage',
+        ).order_by('id')
         serializer = TicketSerializer(tickets, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)

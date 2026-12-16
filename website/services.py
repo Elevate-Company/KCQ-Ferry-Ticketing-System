@@ -7,6 +7,7 @@ Issue Ticket screen). A seat is taken when a ticket on the same sailing uses it,
 including cancelled tickets, or when an unpaid online booking is still holding it.
 """
 import logging
+from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
@@ -108,6 +109,23 @@ def taken_seats(trip, exclude_booking=None, exclude_ticket_id=None):
 
 def seats_left(trip):
     return len(set(seat_numbers(trip)) - taken_seats(trip))
+
+
+def seats_left_by_trip(trips):
+    """seats_left() for many trips at once: {trip_id: seats}, in at most 3 queries."""
+    trips = list(trips)
+    groups = {t.sailing_group for t in trips if t.sailing_group}
+    # Trip id -> its seat pool. Routes on the same sailing share one pool.
+    pools = {t.pk: t.pk for t in trips if not t.sailing_group}
+    if groups:
+        pools.update(Trip.objects.filter(sailing_group__in=groups).values_list('pk', 'sailing_group'))
+    taken = defaultdict(set)
+    if pools:
+        sold = Ticket.objects.filter(trip_id__in=pools).exclude(seat_number__isnull=True).exclude(seat_number='')
+        for rows in (sold, held_items(pools)):
+            for trip_id, seat in rows.values_list('trip_id', 'seat_number'):
+                taken[pools[trip_id]].add(seat)
+    return {t.pk: len(set(seat_numbers(t)) - taken[t.sailing_group or t.pk]) for t in trips}
 
 
 def suspended_trip_ids(trip_ids=None):

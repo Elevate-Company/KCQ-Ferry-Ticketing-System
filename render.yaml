@@ -8,13 +8,19 @@ services:
     plan: free
     region: singapore
     branch: master
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
-    # Free plan has no pre-deploy step, so migrations run at start.
-    startCommand: >-
+    # Database setup runs once per deploy, here. The start command runs on every wake-up
+    # from sleep, so anything added there makes the first visitor wait longer.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python manage.py collectstatic --noinput &&
       python manage.py migrate --noinput &&
       python manage.py seed_website --demo &&
-      (python manage.py createsuperuser --noinput || true) &&
-      gunicorn KCQ.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+      (python manage.py createsuperuser --noinput || true)
+    # The delayed seed_website only tops up the demo trips once they have all departed.
+    # One worker with threads: starts faster than two workers on the free plan's small CPU.
+    startCommand: >-
+      (sleep 90; python manage.py seed_website --demo) &
+      exec gunicorn KCQ.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 60
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8

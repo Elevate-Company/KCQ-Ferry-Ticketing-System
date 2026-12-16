@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
@@ -7,14 +10,21 @@ from rest_framework import status
 
 from api.models import Trip
 from api.serializers import TripSerializer
-from website.services import seat_numbers, taken_seats
+from website.services import seat_numbers, seats_left_by_trip, taken_seats
 
 @extend_schema(tags=["Trip"])
 class TripViewSet(viewsets.ModelViewSet):
-    queryset = Trip.objects.all()
+    queryset = Trip.objects.select_related('ferry_boat', 'created_by').order_by('id')
     serializer_class = TripSerializer
     permission_classes = [IsAuthenticated]
     
+    @action(detail=False, methods=['get'], url_path='seats-left')
+    def seats_left(self, request):
+        """Free seats on every upcoming trip, as {trip_id: seats}, in one request."""
+        # A day of margin, so a trip about to leave is not dropped by a wrong clock on the device.
+        trips = Trip.objects.filter(departure_time__gte=timezone.now() - timedelta(days=1))
+        return Response(seats_left_by_trip(trips))
+
     @action(detail=True, methods=['get'], url_path='booked-seats')
     def booked_seats(self, request, pk=None):
         """

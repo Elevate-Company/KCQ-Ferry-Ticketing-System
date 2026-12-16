@@ -11,7 +11,10 @@ from api.serializers import TicketSerializer
 
 @extend_schema(tags=["Ticket"])
 class TicketViewSet(viewsets.ModelViewSet):
-    queryset = Ticket.objects.all()
+    # Load everything TicketSerializer shows in one query, not several per ticket.
+    queryset = Ticket.objects.select_related(
+        'trip__ferry_boat', 'trip__created_by', 'passenger', 'created_by', 'baggage',
+    ).order_by('id')
     serializer_class = TicketSerializer
     permission_classes = [IsAuthenticated]
     lookup_field = 'ticket_number'
@@ -33,7 +36,7 @@ class TicketViewSet(viewsets.ModelViewSet):
                 )
                 
             # Get all tickets for this passenger
-            tickets = Ticket.objects.filter(passenger=passenger)
+            tickets = self.get_queryset().filter(passenger=passenger)
             serializer = self.get_serializer(tickets, many=True)
             
             return Response(serializer.data, status=status.HTTP_200_OK)
@@ -61,7 +64,7 @@ class TicketViewSet(viewsets.ModelViewSet):
                 )
                 
             # Get all tickets for this trip
-            tickets = Ticket.objects.filter(trip=trip)
+            tickets = self.get_queryset().filter(trip=trip)
             serializer = self.get_serializer(tickets, many=True)
             
             return Response(serializer.data, status=status.HTTP_200_OK)
@@ -85,7 +88,7 @@ class TicketViewSet(viewsets.ModelViewSet):
             
         try:
             # Find the ticket
-            ticket = Ticket.objects.get(ticket_number=ticket_number)
+            ticket = self.get_queryset().get(ticket_number=ticket_number)
             
             # Check if the ticket has already been used (passenger already boarded)
             if ticket.boarding_status == 'BOARDED':

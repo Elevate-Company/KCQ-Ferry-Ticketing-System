@@ -10,7 +10,7 @@ from api.serializers import LogSerializer
 
 @extend_schema(tags=["Logs"])
 class LogViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Log.objects.all()
+    queryset = Log.objects.select_related('user')
     serializer_class = LogSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]

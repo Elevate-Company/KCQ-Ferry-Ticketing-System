@@ -207,7 +207,8 @@ class TripSearchView(PublicView):
         for a in active_advisories().filter(trips__id__in=ids).exclude(severity=Advisory.INFO).distinct():
             for tid in a.trips.filter(id__in=ids).values_list('id', flat=True):
                 advisory_by_trip.setdefault(tid, a)
-        results = [trip_data(t, left=services.seats_left(t), suspended_ids=suspended,
+        left = services.seats_left_by_trip(trips)
+        results = [trip_data(t, left=left[t.id], suspended_ids=suspended,
                              advisory=advisory_by_trip.get(t.id))
                    for t in trips]
 
@@ -215,21 +216,25 @@ class TripSearchView(PublicView):
         start = day - timedelta(days=3)
         window = list(route.filter(departure_time__date__gte=start,
                                    departure_time__date__lte=day + timedelta(days=3)).select_related('ferry_boat'))
+        window_left = services.seats_left_by_trip(window)
         window_suspended = services.suspended_trip_ids([t.id for t in window])
         dates = []
         for i in range(7):
             d = start + timedelta(days=i)
             on_day = [t for t in window if timezone.localtime(t.departure_time).date() == d]
-            bookable = sum(1 for t in on_day if services.trip_state(t, suspended_ids=window_suspended, now=now) == 'available')
+            bookable = sum(1 for t in on_day if services.trip_state(
+                t, left=window_left[t.id], suspended_ids=window_suspended, now=now) == 'available')
             dates.append({'date': d.isoformat(), 'trips': len(on_day), 'bookable': bookable})
 
         next_available = None
         if not any(r['state'] == 'available' for r in results):
             later = route.filter(departure_time__date__gt=day, departure_time__gt=now,
                                  departure_time__date__lte=day + timedelta(days=60)).order_by('departure_time')
-            later_suspended = services.suspended_trip_ids(list(later.values_list('id', flat=True)))
-            for t in later.select_related('ferry_boat')[:200]:
-                if services.trip_state(t, suspended_ids=later_suspended, now=now) == 'available':
+            later = list(later[:200])
+            later_left = services.seats_left_by_trip(later)
+            later_suspended = services.suspended_trip_ids([t.id for t in later])
+            for t in later:
+                if services.trip_state(t, left=later_left[t.id], suspended_ids=later_suspended, now=now) == 'available':
                     next_available = timezone.localtime(t.departure_time).date().isoformat()
                     break
 

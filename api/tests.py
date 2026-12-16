@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.test import TestCase
 from django.utils import timezone
@@ -148,3 +149,52 @@ class IssueTicketApiTests(TicketTestBase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(Decimal(response.data['price']), Decimal('0.00'))
         self.assertEqual(Decimal(response.data['discount']), Decimal('480.00'))
+
+
+class ListSpeedTests(TicketTestBase):
+    """Lists must not run extra queries per row: that is what made the hosted backend slow."""
+
+    def test_ticket_lists_use_one_query_for_the_tickets(self):
+        for _ in range(5):
+            self.make_ticket()
+        with self.assertNumQueries(1):
+            response = self.client.get('/api/tickets/')
+        self.assertEqual(len(response.data), 5)
+        self.assertEqual(response.data[0]['passenger']['name'], 'Juan Dela Cruz')
+        with self.assertNumQueries(2):
+            self.client.get(f'/api/tickets/by-trip/{self.trip.id}/')
+
+    def test_passenger_list_counts_tickets(self):
+        self.make_ticket()
+        self.make_ticket()
+        Passenger.objects.create(name='No Tickets')
+        with self.assertNumQueries(1):
+            response = self.client.get('/api/passengers/')
+        self.assertEqual(response.data['total_passengers'], 2)
+        self.assertEqual([p['ticket_count'] for p in response.data['passengers']], [2, 0])
+
+    def test_seats_left_matches_each_trip(self):
+        from website.models import Booking, BookingItem
+        from website.services import seats_left
+
+        def trip(group=None):
+            return Trip.objects.create(
+                ferry_boat=self.boat, origin='A', destination='B', departure_time=self.trip.departure_time,
+                arrival_time=self.trip.arrival_time, available_seats=10, created_by=self.user, sailing_group=group)
+
+        group = uuid4()
+        first, second, alone = trip(group), trip(group), trip()
+        Ticket.objects.create(trip=first, passenger=self.passenger, ticket_number='G-1', seat_number='1',
+                              age_group='adult', created_by=self.user)
+        now = timezone.now()
+        for number, (target, minutes) in enumerate([(second, 10), (alone, 10), (alone, -10)], start=2):
+            booking = Booking.objects.create(
+                trip=target, contact_email='a@example.com', contact_mobile='09170000000', total_amount=480,
+                hold_expires_at=now + timedelta(minutes=minutes), agreed_terms_at=now)
+            BookingItem.objects.create(booking=booking, trip=target, passenger_index=1, passenger_name='A',
+                                       age_group='adult', seat_number=str(number), price=480, discount=0)
+        with self.assertNumQueries(4):
+            response = self.client.get('/api/trips/seats-left/')
+        self.assertEqual(response.data, {self.trip.id: 40, first.id: 8, second.id: 8, alone.id: 9})
+        for t in (first, second, alone):
+            self.assertEqual(response.data[t.id], seats_left(t))
