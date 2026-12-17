@@ -1,3 +1,7 @@
+from datetime import timedelta
+
+from django.utils import timezone
+from django.utils.formats import date_format
 from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -8,6 +12,13 @@ from rest_framework.decorators import action
 
 from api.models import Ticket, Trip, Passenger, Log
 from api.serializers import TicketSerializer
+
+def can_board_now(trip):
+    """True on the day of the trip. The 3 hours cover trips that leave around midnight."""
+    now = timezone.now()
+    return (timezone.localdate(trip.departure_time) == timezone.localdate(now)
+            or abs(trip.departure_time - now) <= timedelta(hours=3))
+
 
 @extend_schema(tags=["Ticket"])
 class TicketViewSet(viewsets.ModelViewSet):
@@ -106,6 +117,15 @@ class TicketViewSet(viewsets.ModelViewSet):
                     'ticket': self.get_serializer(ticket).data
                 }, status=status.HTTP_200_OK)
                 
+            # Leave a ticket for another day unused, so it still works on the right day
+            if not can_board_now(ticket.trip):
+                departure = date_format(timezone.localtime(ticket.trip.departure_time), 'M j, Y, g:i A')
+                return Response({
+                    'valid': False,
+                    'message': f'This ticket is for {departure}. It can only be used on the day of the trip.',
+                    'ticket': self.get_serializer(ticket).data
+                }, status=status.HTTP_200_OK)
+
             # Update ticket boarding status to BOARDED
             ticket.boarding_status = 'BOARDED'
             ticket.save()

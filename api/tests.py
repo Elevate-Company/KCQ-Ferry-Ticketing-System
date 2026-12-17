@@ -1,5 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
+from unittest import mock
 from uuid import uuid4
 
 from django.test import TestCase
@@ -92,8 +93,39 @@ class BoardingStatusTests(TicketTestBase):
         response = self.patch_status(ticket, 'CANCELLED')
         self.assertEqual(response.status_code, 400)
 
+    def scan(self, ticket, departure):
+        Trip.objects.filter(pk=self.trip.pk).update(departure_time=departure)
+        response = self.client.post('/api/tickets/validate-scan/', {'ticket_number': ticket.ticket_number}, format='json')
+        ticket.refresh_from_db()
+        return response
+
+    def test_scanner_refuses_a_ticket_for_another_day(self):
+        ticket = self.make_ticket()
+        for days in (2, -2):
+            with self.subTest(days=days):
+                response = self.scan(ticket, timezone.now() + timedelta(days=days))
+                self.assertFalse(response.data['valid'])
+                self.assertIn('This ticket is for', response.data['message'])
+                self.assertEqual(ticket.boarding_status, 'NOT_BOARDED')
+        self.assertTrue(self.scan(ticket, timezone.now()).data['valid'])
+        self.assertEqual(ticket.boarding_status, 'BOARDED')
+
+    def test_scan_day_is_the_manila_day(self):
+        def at(day, hour, minute=0):
+            return timezone.make_aware(datetime(2026, 12, day, hour, minute))
+
+        for now, departure, allowed in [
+            (at(17, 5), at(17, 23), True),       # same day in Manila, different day in UTC
+            (at(17, 23, 30), at(18, 0, 30), True),   # boarding before midnight
+            (at(17, 18), at(18, 6), False),      # tomorrow morning's trip
+        ]:
+            with self.subTest(now=now, departure=departure), mock.patch('django.utils.timezone.now', return_value=now):
+                ticket = self.make_ticket()
+                self.assertEqual(self.scan(ticket, departure).data['valid'], allowed)
+
     def test_scanner_still_boards(self):
         ticket = self.make_ticket()
+        Trip.objects.filter(pk=self.trip.pk).update(departure_time=timezone.now() + timedelta(hours=1))
         response = self.client.post('/api/tickets/validate-scan/', {'ticket_number': ticket.ticket_number}, format='json')
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data['valid'])

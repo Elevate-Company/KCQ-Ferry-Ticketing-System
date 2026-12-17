@@ -271,6 +271,7 @@ class PaymentTests(WebsiteTestBase):
         staff = APIClient()
         staff.force_authenticate(self.staff)
         number = r.data['tickets'][0]['ticket_number']
+        Trip.objects.filter(pk=self.trip.pk).update(departure_time=timezone.now() + timedelta(hours=1))
         scan = staff.post('/api/tickets/validate-scan/', {'ticket_number': number}, format='json')
         self.assertTrue(scan.data['valid'])
         r = self.client.get(f'{PUBLIC}/bookings/{ref}/', **self.keyed(key))
