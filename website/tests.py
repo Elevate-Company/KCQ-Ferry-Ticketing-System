@@ -89,6 +89,24 @@ class SearchTests(WebsiteTestBase):
         infant = next(t for t in r.data['fares']['types'] if t['code'] == 'infant')
         self.assertEqual(infant['price'], '0.00')
 
+    def test_site_connections_list_only_routes_with_upcoming_trips(self):
+        self.make_trip('Bokok', 'Ormoc', self.dep)
+        self.make_trip(' esperanza ', 'Ormoc', self.dep)  # names are matched like `ports`
+        self.make_trip('Esperanza', 'Ormoc', self.dep + timedelta(days=1))
+        self.make_trip('Ormoc', 'Esperanza', self.dep)
+        self.make_trip('Ormoc', 'Bokok', timezone.now() - timedelta(days=1))  # already left
+        r = self.client.get(f'{PUBLIC}/site/')
+        pairs = [(c['origin'], c['destination']) for c in r.data['connections']]
+        self.assertIn(('Bokok', 'Ormoc'), pairs)
+        self.assertNotIn(('Ormoc', 'Bokok'), pairs)
+        # Each pair once, spelled exactly as in `ports`.
+        port_names = {p['name'] for p in r.data['ports']}
+        self.assertTrue(all(o in port_names and d in port_names for o, d in pairs), pairs)
+        self.assertEqual([(o.lower(), d.lower()) for o, d in pairs],
+                         [('bokok', 'ormoc'), ('camotes', 'ormoc'), ('esperanza', 'ormoc'),
+                          ('ormoc', 'camotes'), ('ormoc', 'esperanza')])
+        self.assertNotIn(('bokok', 'esperanza'), [(o.lower(), d.lower()) for o, d in pairs])
+
 
 class BookingTests(WebsiteTestBase):
     def test_booking_holds_seats_and_prices_by_type(self):

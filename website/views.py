@@ -134,6 +134,14 @@ class SiteView(PublicView):
             {'origin': r['origin'], 'destination': r['destination'], 'trips_upcoming': r['n']}
             for r in upcoming.values('origin', 'destination').annotate(n=Count('id')).order_by('-n')[:6]
         ]
+        # Every origin → destination with at least one upcoming trip, named as in `ports`.
+        pairs = set()
+        for origin, destination in upcoming.values_list('origin', 'destination').distinct():
+            o, d = (names.get((n or '').strip().lower()) for n in (origin, destination))
+            if o and d and o != d:
+                pairs.add((o, d))
+        connections = [{'origin': o, 'destination': d}
+                       for o, d in sorted(pairs, key=lambda pair: (pair[0].lower(), pair[1].lower()))]
         banner = active_advisories().filter(show_banner=True).first()
         promos = PromoBanner.objects.filter(is_active=True).filter(
             Q(starts_at__isnull=True) | Q(starts_at__lte=now)).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
@@ -142,6 +150,7 @@ class SiteView(PublicView):
             'contact': contact_data(contact),
             'ports': ports,
             'routes': routes,
+            'connections': connections,
             'fares': {
                 'base': money(Ticket.BASE_FARE),
                 'types': [
