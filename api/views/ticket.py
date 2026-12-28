@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.utils.formats import date_format
 from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated
@@ -29,6 +30,21 @@ class TicketViewSet(viewsets.ModelViewSet):
     serializer_class = TicketSerializer
     permission_classes = [IsAuthenticated]
     lookup_field = 'ticket_number'
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action != 'list':
+            return queryset
+        # Reports: ?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD keeps tickets sold on those days (Manila time).
+        for param, lookup in (('start_date', 'created_at__date__gte'), ('end_date', 'created_at__date__lte')):
+            value = self.request.query_params.get(param)
+            if not value:
+                continue
+            day = parse_date(value) if len(value) == 10 else None
+            if day is None:
+                raise ValidationError({param: 'Use a date like 2026-12-28.'})
+            queryset = queryset.filter(**{lookup: day})
+        return queryset
     
     # Add a new action to get tickets by passenger ID
     @action(detail=False, methods=['get'], url_path='by-passenger/(?P<passenger_id>[^/.]+)')

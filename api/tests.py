@@ -300,3 +300,30 @@ class TripDeleteTests(TicketTestBase):
         log = Log.objects.get(action='DELETE', model_name='Trip')
         self.assertIn('Reason: Typed the wrong date', log.details)
         self.assertEqual(log.user, self.user)
+
+
+class TicketDateFilterTests(TicketTestBase):
+    def sold_on(self, when):
+        ticket = self.make_ticket()
+        Ticket.objects.filter(pk=ticket.pk).update(created_at=when)
+        return ticket.ticket_number
+
+    def numbers(self, **params):
+        response = self.client.get('/api/tickets/', params)
+        self.assertEqual(response.status_code, 200, response.data)
+        return {t['ticket_number'] for t in response.data}
+
+    def test_filters_by_the_day_sold_in_manila_time(self):
+        manila = timezone.get_current_timezone()
+        late = self.sold_on(datetime(2026, 12, 28, 23, 30, tzinfo=manila))   # 15:30 UTC, same Manila day
+        early = self.sold_on(datetime(2026, 12, 29, 0, 30, tzinfo=manila))   # 16:30 UTC Dec 28, next Manila day
+        older = self.sold_on(datetime(2026, 11, 3, 9, 0, tzinfo=manila))
+
+        self.assertEqual(self.numbers(start_date='2026-12-28', end_date='2026-12-28'), {late})
+        self.assertEqual(self.numbers(start_date='2026-12-01', end_date='2026-12-31'), {late, early})
+        self.assertEqual(self.numbers(start_date='2026-01-01', end_date='2026-12-31'), {late, early, older})
+        self.assertEqual(self.numbers(), {late, early, older})
+
+    def test_bad_date_is_refused(self):
+        response = self.client.get('/api/tickets/', {'start_date': 'yesterday'})
+        self.assertEqual(response.status_code, 400)
