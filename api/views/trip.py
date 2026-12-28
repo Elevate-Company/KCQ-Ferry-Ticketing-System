@@ -1,6 +1,8 @@
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
+from django.utils.formats import date_format
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
@@ -8,8 +10,9 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import status
 
-from api.models import Trip
+from api.models import Log, Ticket, Trip
 from api.serializers import TripSerializer
+from website.models import Booking
 from website.services import seat_numbers, seats_left_by_trip, taken_seats
 
 @extend_schema(tags=["Trip"])
@@ -17,7 +20,33 @@ class TripViewSet(viewsets.ModelViewSet):
     queryset = Trip.objects.select_related('ferry_boat', 'created_by').order_by('id')
     serializer_class = TripSerializer
     permission_classes = [IsAuthenticated]
-    
+
+    def destroy(self, request, *args, **kwargs):
+        """Delete a trip only if nothing was sold on it: deleting also erases its tickets and bookings."""
+        trip = self.get_object()
+        tickets = Ticket.objects.filter(trip=trip).count()
+        bookings = Booking.objects.filter(
+            Q(trip=trip) | Q(return_trip=trip) | Q(items__trip=trip)
+        ).distinct().count()
+        if tickets or bookings:
+            sold = [f'{n} {word}{"" if n == 1 else "s"}'
+                    for n, word in ((tickets, 'ticket'), (bookings, 'online booking')) if n]
+            return Response(
+                {'detail': f"This trip can't be deleted because it has {' and '.join(sold)}. "
+                           "Deleting it would erase them."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        departure = date_format(timezone.localtime(trip.departure_time), 'M j, Y, g:i A')
+        reason = str(request.data.get('reason') or '').strip() or 'No reason given'
+        Log.objects.create(
+            user=request.user, action='DELETE', model_name='Trip', object_id=str(trip.id),
+            details=f'Deleted trip #{trip.id}, {trip.origin} to {trip.destination}, {departure}. Reason: {reason}',
+            ip_address=request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR'),
+        )
+        trip.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @action(detail=False, methods=['get'], url_path='seats-left')
     def seats_left(self, request):
         """Free seats on every upcoming trip, as {trip_id: seats}, in one request."""

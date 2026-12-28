@@ -268,3 +268,35 @@ class ListSpeedTests(TicketTestBase):
         self.assertEqual(response.data, {self.trip.id: 40, first.id: 8, second.id: 8, alone.id: 9})
         for t in (first, second, alone):
             self.assertEqual(response.data[t.id], seats_left(t))
+
+
+class TripDeleteTests(TicketTestBase):
+    def delete_trip(self, reason='Wrong date'):
+        return self.client.delete(f'/api/trips/{self.trip.id}/', {'reason': reason}, format='json')
+
+    def test_trip_with_tickets_is_not_deleted(self):
+        self.make_ticket()
+        self.make_ticket(boarding_status='CANCELLED')
+        response = self.delete_trip()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('has 2 tickets', response.data['detail'])
+        self.assertTrue(Trip.objects.filter(pk=self.trip.pk).exists())
+        self.assertEqual(Ticket.objects.filter(trip=self.trip).count(), 2)
+
+    def test_trip_with_an_online_booking_is_not_deleted(self):
+        from website.models import Booking
+        Booking.objects.create(
+            trip=self.trip, contact_email='a@example.com', contact_mobile='09170000000', total_amount=480,
+            hold_expires_at=timezone.now() + timedelta(minutes=10), agreed_terms_at=timezone.now())
+        response = self.delete_trip()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('1 online booking', response.data['detail'])
+        self.assertTrue(Trip.objects.filter(pk=self.trip.pk).exists())
+
+    def test_empty_trip_is_deleted_and_logged(self):
+        response = self.delete_trip('Typed the wrong date')
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Trip.objects.filter(pk=self.trip.pk).exists())
+        log = Log.objects.get(action='DELETE', model_name='Trip')
+        self.assertIn('Reason: Typed the wrong date', log.details)
+        self.assertEqual(log.user, self.user)
