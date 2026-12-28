@@ -93,11 +93,17 @@ def held_seats(trip, exclude_booking=None):
     return set(held_items(seat_pool_trip_ids(trip), exclude_booking).values_list('seat_number', flat=True))
 
 
-def sold_seats(trip, exclude_ticket_id=None):
-    tickets = (
-        Ticket.objects.filter(trip_id__in=seat_pool_trip_ids(trip))
+def seat_tickets(trip_ids):
+    """Tickets that take a seat. A cancelled ticket gives its seat back."""
+    return (
+        Ticket.objects.filter(trip_id__in=trip_ids)
         .exclude(seat_number__isnull=True).exclude(seat_number='')
+        .exclude(boarding_status='CANCELLED')
     )
+
+
+def sold_seats(trip, exclude_ticket_id=None):
+    tickets = seat_tickets(seat_pool_trip_ids(trip))
     if exclude_ticket_id is not None:
         tickets = tickets.exclude(pk=exclude_ticket_id)
     return set(tickets.values_list('seat_number', flat=True))
@@ -121,8 +127,7 @@ def seats_left_by_trip(trips):
         pools.update(Trip.objects.filter(sailing_group__in=groups).values_list('pk', 'sailing_group'))
     taken = defaultdict(set)
     if pools:
-        sold = Ticket.objects.filter(trip_id__in=pools).exclude(seat_number__isnull=True).exclude(seat_number='')
-        for rows in (sold, held_items(pools)):
+        for rows in (seat_tickets(pools), held_items(pools)):
             for trip_id, seat in rows.values_list('trip_id', 'seat_number'):
                 taken[pools[trip_id]].add(seat)
     return {t.pk: len(set(seat_numbers(t)) - taken[t.sailing_group or t.pk]) for t in trips}

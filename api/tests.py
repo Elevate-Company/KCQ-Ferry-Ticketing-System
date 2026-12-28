@@ -88,6 +88,44 @@ class BoardingStatusTests(TicketTestBase):
         ticket.refresh_from_db()
         self.assertEqual(ticket.boarding_status, 'CANCELLED')
 
+    def test_cancelling_gives_the_seat_back(self):
+        from website.services import seats_left
+        ticket = self.make_ticket()
+        self.assertEqual(seats_left(self.trip), 39)
+        self.patch_status(ticket, 'CANCELLED')
+        self.assertEqual(seats_left(self.trip), 40)
+        booked = self.client.get(f'/api/trips/{self.trip.id}/booked-seats/').data['booked_seats']
+        self.assertNotIn(ticket.seat_number, booked)
+        self.assertEqual(self.client.get('/api/trips/seats-left/').data[self.trip.id], 40)
+
+        # The same seat can be sold again.
+        response = self.client.post('/api/tickets/', {
+            'trip_id': self.trip.id, 'passenger_id': self.passenger.id, 'ticket_number': 'RESOLD-1',
+            'seat_number': ticket.seat_number, 'age_group': 'adult', 'payment_method': 'CASH', 'cash_amount': 480,
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(seats_left(self.trip), 39)
+
+    def test_cannot_restore_a_cancelled_ticket_whose_seat_was_resold(self):
+        ticket = self.make_ticket(boarding_status='CANCELLED')
+        Ticket.objects.create(trip=self.trip, passenger=self.passenger, ticket_number='RESOLD-2',
+                              seat_number=ticket.seat_number, age_group='adult', created_by=self.user)
+        response = self.patch_status(ticket, 'NOT_BOARDED')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('sold again', response.data['detail'])
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.boarding_status, 'CANCELLED')
+
+        response = self.client.patch(f'/api/tickets/{ticket.ticket_number}/', {'boarding_status': 'NOT_BOARDED'}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_can_restore_a_cancelled_ticket_when_its_seat_is_free(self):
+        ticket = self.make_ticket(boarding_status='CANCELLED')
+        response = self.patch_status(ticket, 'NOT_BOARDED')
+        self.assertEqual(response.status_code, 200)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.boarding_status, 'NOT_BOARDED')
+
     def test_boarded_is_locked(self):
         ticket = self.make_ticket(boarding_status='BOARDED')
         response = self.patch_status(ticket, 'CANCELLED')

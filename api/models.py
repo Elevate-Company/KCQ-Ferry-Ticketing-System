@@ -191,7 +191,15 @@ class Ticket(models.Model):
         super().save(*args, **kwargs)  # Save without QR code generation
 
     class Meta:
-        unique_together = ('trip', 'seat_number')
+        # One live ticket per seat. A cancelled ticket keeps its seat number for
+        # the record, but the seat can be sold again.
+        constraints = [
+            models.UniqueConstraint(
+                fields=['trip', 'seat_number'],
+                condition=~models.Q(boarding_status='CANCELLED'),
+                name='unique_live_seat_per_trip',
+            ),
+        ]
 
 class Log(models.Model):
     ACTION_CHOICES = [

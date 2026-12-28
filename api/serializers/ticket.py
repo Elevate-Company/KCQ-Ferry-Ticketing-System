@@ -43,6 +43,13 @@ class TicketSerializer(serializers.ModelSerializer):
             raise ValidationError({'auto_assign_seat': 'Automatic seat assignment is only available when issuing a ticket.'})
         if data.get('auto_assign_seat') and data.get('seat_number'):
             raise ValidationError({'seat_number': 'Choose a specific seat or automatic assignment.'})
+        ticket = self.instance
+        if ticket is not None and ticket.boarding_status == 'CANCELLED' \
+                and data.get('boarding_status', 'CANCELLED') != 'CANCELLED':
+            from website.services import taken_seats
+            seat = data.get('seat_number', ticket.seat_number)
+            if seat and seat in taken_seats(data.get('trip', ticket.trip), exclude_ticket_id=ticket.pk):
+                raise ValidationError({'seat_number': f"Seat {seat} was sold again after this ticket was cancelled."})
         payment_method = data.get('payment_method')
         payment_reference = data.get('payment_reference')
         cash_amount = data.get('cash_amount')

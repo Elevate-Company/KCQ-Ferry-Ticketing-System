@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Count
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
@@ -97,10 +98,25 @@ class PassengerViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             
+            if ticket.boarding_status == 'CANCELLED' and boarding_status != 'CANCELLED':
+                # A cancelled ticket gave its seat back. Restore it only if nobody has that seat now.
+                from website.services import lock_seat_pools, taken_seats
+                with transaction.atomic():
+                    trip = lock_seat_pools([ticket.trip_id])[ticket.trip_id]
+                    if ticket.seat_number and ticket.seat_number in taken_seats(trip, exclude_ticket_id=ticket.pk):
+                        return Response(
+                            {"detail": f"Seat {ticket.seat_number} was sold again after this ticket was cancelled, "
+                                       "so it can't be restored. Issue a new ticket instead."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    ticket.boarding_status = boarding_status
+                    ticket.save(update_fields=['boarding_status', 'updated_at'])
+                return Response({"detail": "Boarding status updated successfully for ticket."}, status=status.HTTP_200_OK)
+
             # Update the ticket's boarding status and save
             ticket.boarding_status = boarding_status
-            ticket.save()
-            
+            ticket.save(update_fields=['boarding_status', 'updated_at'])
+
             return Response({"detail": "Boarding status updated successfully for ticket."}, status=status.HTTP_200_OK)
         except Ticket.DoesNotExist:
             return Response({"detail": "Ticket not found."}, status=status.HTTP_404_NOT_FOUND)
