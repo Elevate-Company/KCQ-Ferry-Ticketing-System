@@ -5,6 +5,8 @@
 ./assets/
 static/
 staticfiles/
+# Admin icon and login script (collected by collectstatic)
+!website/static/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

@@ -212,12 +212,14 @@ JAZZMIN_SETTINGS = {
     "site_title": "KCQ Express Admin",
     "site_header": "KCQ Express",
     "site_brand": "KCQ Express",
-    "login_logo": None,
+    "site_logo": "kcq/favicon.png",
+    "login_logo": "kcq/favicon.png",
     "login_logo_dark": None,
-    "site_logo_classes": "img-circle",
-    "site_icon": None,
+    "site_logo_classes": "",
+    "site_icon": "kcq/favicon.png",
+    # Shows "Signing in…" and stops a second press on the admin login.
+    "custom_js": "kcq/admin-login.js",
     "welcome_sign": "Welcome to KCQ Express Ticketing Management System",
-    # "site_logo": "images/kcq-logo.png",
 }
 
 # --- Public passenger website (website app) ---------------------------------
