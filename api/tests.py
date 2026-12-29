@@ -370,3 +370,54 @@ class TripTimeTests(TicketTestBase):
         self.trip.refresh_from_db()
         response = self.schedule(self.trip, self.trip.departure_time, left + timedelta(hours=3))
         self.assertEqual(response.status_code, 200, response.data)
+
+
+class ActivityLogTests(TicketTestBase):
+    def last_log(self):
+        return Log.objects.order_by('-id').first()
+
+    def test_adding_and_changing_a_trip_is_logged(self):
+        start = timezone.now() + timedelta(days=2)
+        response = self.client.post('/api/trips/', {
+            'ferry_boat': {'slug': self.boat.slug}, 'origin': 'Bokok', 'destination': 'Ormoc',
+            'departure_time': start.isoformat(), 'arrival_time': (start + timedelta(hours=2)).isoformat(),
+            'available_seats': 20,
+        }, format='json')
+        trip_id = response.data['id']
+        log = self.last_log()
+        self.assertEqual((log.action, log.model_name, log.object_id), ('CREATE', 'Trip', str(trip_id)))
+        self.assertIn('Added trip', log.details)
+
+        later = start + timedelta(hours=1)
+        self.client.patch(f'/api/trips/{trip_id}/', {
+            'ferry_boat': {'slug': self.boat.slug}, 'departure_time': later.isoformat(),
+            'arrival_time': (later + timedelta(hours=2)).isoformat(),
+        }, format='json')
+        log = self.last_log()
+        self.assertEqual((log.action, log.model_name), ('UPDATE', 'Trip'))
+        self.assertIn('departure', log.details)
+        self.assertIn('→', log.details)
+
+    def test_ticket_status_change_is_logged(self):
+        ticket = self.make_ticket()
+        self.client.patch(f'/api/passengers/{self.passenger.id}/update-ticket-boarding-status/',
+                          {'boarding_status': 'CANCELLED', 'ticket_number': ticket.ticket_number}, format='json')
+        log = self.last_log()
+        self.assertEqual((log.action, log.model_name), ('UPDATE', 'Ticket'))
+        self.assertIn('Not boarded → Cancelled', log.details)
+        self.assertEqual(log.user, self.user)
+
+    def test_adding_and_editing_a_passenger_is_logged(self):
+        response = self.client.post('/api/passengers/', {'name': 'Maria Santos', 'phone': '09170000001'}, format='json')
+        log = self.last_log()
+        self.assertEqual((log.action, log.model_name, log.details), ('CREATE', 'Passenger', 'Added passenger Maria Santos'))
+        self.client.patch(f"/api/passengers/{response.data['id']}/", {'phone': '09170000002'}, format='json')
+        log = self.last_log()
+        self.assertEqual((log.action, log.details), ('UPDATE', 'Updated passenger Maria Santos (phone)'))
+
+    def test_logout_is_logged(self):
+        response = self.client.post('/api/auth/logout/')
+        self.assertEqual(response.status_code, 200)
+        log = self.last_log()
+        self.assertEqual((log.action, log.model_name), ('LOGOUT', 'Account'))
+        self.assertIn('staff1 logged out', log.details)

@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import status
 
+from api.activity import record, status_name
 from api.models import Passenger, Ticket, Log
 from api.serializers import PassengerSerializer, TicketSerializer
 
@@ -15,6 +16,16 @@ class PassengerViewSet(viewsets.ModelViewSet):
     queryset = Passenger.objects.all()
     serializer_class = PassengerSerializer
     permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        passenger = serializer.save()
+        record(self.request, 'CREATE', 'Passenger', passenger.id, f'Added passenger {passenger.name}')
+
+    def perform_update(self, serializer):
+        fields = sorted(set(serializer.validated_data))
+        passenger = serializer.save()
+        record(self.request, 'UPDATE', 'Passenger', passenger.id,
+               f"Updated passenger {passenger.name} ({', '.join(fields) or 'no fields'})")
 
     def list(self, request, *args, **kwargs):
         """Retrieve all passengers with total count."""
@@ -109,18 +120,29 @@ class PassengerViewSet(viewsets.ModelViewSet):
                                        "so it can't be restored. Issue a new ticket instead."},
                             status=status.HTTP_400_BAD_REQUEST,
                         )
+                    previous = ticket.boarding_status
                     ticket.boarding_status = boarding_status
                     ticket.save(update_fields=['boarding_status', 'updated_at'])
+                    self.log_status(request, ticket, previous)
                 return Response({"detail": "Boarding status updated successfully for ticket."}, status=status.HTTP_200_OK)
 
             # Update the ticket's boarding status and save
+            previous = ticket.boarding_status
             ticket.boarding_status = boarding_status
             ticket.save(update_fields=['boarding_status', 'updated_at'])
+            self.log_status(request, ticket, previous)
 
             return Response({"detail": "Boarding status updated successfully for ticket."}, status=status.HTTP_200_OK)
         except Ticket.DoesNotExist:
             return Response({"detail": "Ticket not found."}, status=status.HTTP_404_NOT_FOUND)
             
+    @staticmethod
+    def log_status(request, ticket, previous):
+        if previous != ticket.boarding_status:
+            record(request, 'UPDATE', 'Ticket', ticket.id,
+                   f'Ticket {ticket.ticket_number} ({ticket.passenger.name}): '
+                   f'{status_name(previous)} → {status_name(ticket.boarding_status)}')
+
     # Add an endpoint to get tickets for a passenger
     @action(detail=True, methods=['get'], url_path='tickets')
     def get_tickets(self, request, pk=None):

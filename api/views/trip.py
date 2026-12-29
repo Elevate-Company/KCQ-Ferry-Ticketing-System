@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from django.db.models import Q
 from django.utils import timezone
-from django.utils.formats import date_format
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
@@ -10,7 +9,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import status
 
-from api.models import Log, Ticket, Trip
+from api.activity import record, when
+from api.models import Ticket, Trip
 from api.serializers import TripSerializer
 from website.models import Booking
 from website.services import seat_numbers, seats_left_by_trip, taken_seats
@@ -20,6 +20,30 @@ class TripViewSet(viewsets.ModelViewSet):
     queryset = Trip.objects.select_related('ferry_boat', 'created_by').order_by('id')
     serializer_class = TripSerializer
     permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        trip = serializer.save()
+        record(self.request, 'CREATE', 'Trip', trip.id,
+               f'Added trip #{trip.id}, {trip.origin} to {trip.destination}, {when(trip.departure_time)}, '
+               f'{trip.available_seats} seats')
+
+    def perform_update(self, serializer):
+        before = serializer.instance
+        old = {'departure': before.departure_time, 'arrival': before.arrival_time,
+               'seats': before.available_seats, 'boat': before.ferry_boat.slug}
+        trip = serializer.save()
+        new = {'departure': trip.departure_time, 'arrival': trip.arrival_time,
+               'seats': trip.available_seats, 'boat': trip.ferry_boat.slug}
+        changes = []
+        for key in ('departure', 'arrival'):
+            if old[key] != new[key]:
+                changes.append(f'{key} {when(old[key])} → {when(new[key])}')
+        for key in ('seats', 'boat'):
+            if old[key] != new[key]:
+                changes.append(f'{key} {old[key]} → {new[key]}')
+        record(self.request, 'UPDATE', 'Trip', trip.id,
+               f'Changed trip #{trip.id}, {trip.origin} to {trip.destination}: '
+               + ('; '.join(changes) if changes else 'no changes'))
 
     def destroy(self, request, *args, **kwargs):
         """Delete a trip only if nothing was sold on it: deleting also erases its tickets and bookings."""
@@ -37,13 +61,10 @@ class TripViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        departure = date_format(timezone.localtime(trip.departure_time), 'M j, Y, g:i A')
         reason = str(request.data.get('reason') or '').strip() or 'No reason given'
-        Log.objects.create(
-            user=request.user, action='DELETE', model_name='Trip', object_id=str(trip.id),
-            details=f'Deleted trip #{trip.id}, {trip.origin} to {trip.destination}, {departure}. Reason: {reason}',
-            ip_address=request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR'),
-        )
+        record(request, 'DELETE', 'Trip', trip.id,
+               f'Deleted trip #{trip.id}, {trip.origin} to {trip.destination}, {when(trip.departure_time)}. '
+               f'Reason: {reason}')
         trip.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

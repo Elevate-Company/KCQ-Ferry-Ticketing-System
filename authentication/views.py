@@ -117,3 +117,14 @@ class AdminLoginView(APIView):
 @extend_schema(tags=["Authentication"])
 class ObtainAuthTokenView(ObtainAuthToken):
     pass
+
+
+@extend_schema(tags=["Authentication"], request=None)
+class LogoutView(APIView):
+    """Record that a staff member logged out. The app forgets its saved login itself."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from api.activity import record
+        record(request, 'LOGOUT', 'Account', request.user.id, f'Employee {request.user.username} logged out')
+        return Response({'message': 'Logged out'}, status=status.HTTP_200_OK)
