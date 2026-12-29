@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -17,6 +18,19 @@ class TripSerializer(serializers.ModelSerializer):
     class Meta:
         model = Trip
         fields = '__all__'
+
+    def validate(self, data):
+        trip = self.instance
+        departure = data.get('departure_time', getattr(trip, 'departure_time', None))
+        arrival = data.get('arrival_time', getattr(trip, 'arrival_time', None))
+        if departure and arrival and arrival <= departure:
+            raise ValidationError({'arrival_time': 'Arrival time must be after departure time.'})
+        # A new trip, or a new departure time, can't be in the past. Editing other details
+        # of a trip that has already left is still allowed.
+        moved = trip is None or ('departure_time' in data and data['departure_time'] != trip.departure_time)
+        if moved and departure and departure <= timezone.now():
+            raise ValidationError({'departure_time': 'Departure time must be in the future.'})
+        return data
 
     def create(self, validated_data):
         ferry_boat_data = validated_data.pop('ferry_boat')

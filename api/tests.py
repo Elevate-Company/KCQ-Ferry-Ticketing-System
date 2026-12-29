@@ -327,3 +327,46 @@ class TicketDateFilterTests(TicketTestBase):
     def test_bad_date_is_refused(self):
         response = self.client.get('/api/tickets/', {'start_date': 'yesterday'})
         self.assertEqual(response.status_code, 400)
+
+
+class TripTimeTests(TicketTestBase):
+    def post_trip(self, departure, arrival):
+        return self.client.post('/api/trips/', {
+            'ferry_boat': {'slug': self.boat.slug}, 'origin': 'Bokok', 'destination': 'Ormoc',
+            'departure_time': departure.isoformat(), 'arrival_time': arrival.isoformat(), 'available_seats': 20,
+        }, format='json')
+
+    def test_new_trip_in_the_past_is_refused(self):
+        start = timezone.now() - timedelta(hours=1)
+        response = self.post_trip(start, start + timedelta(hours=2))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(str(response.data['departure_time'][0]), 'Departure time must be in the future.')
+
+    def test_arrival_before_departure_is_refused(self):
+        start = timezone.now() + timedelta(days=1)
+        response = self.post_trip(start, start - timedelta(hours=1))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('arrival_time', response.data)
+
+    def test_new_trip_in_the_future_is_saved(self):
+        start = timezone.now() + timedelta(days=1)
+        self.assertEqual(self.post_trip(start, start + timedelta(hours=2)).status_code, 201)
+
+    def schedule(self, trip, departure, arrival):
+        return self.client.patch(f'/api/trips/{trip.id}/', {
+            'ferry_boat': {'slug': self.boat.slug},
+            'departure_time': departure.isoformat(), 'arrival_time': arrival.isoformat(),
+        }, format='json')
+
+    def test_moving_a_trip_into_the_past_is_refused(self):
+        start = timezone.now() - timedelta(hours=3)
+        response = self.schedule(self.trip, start, start + timedelta(hours=2))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('departure_time', response.data)
+
+    def test_a_trip_that_already_left_can_still_get_a_new_arrival_time(self):
+        left = timezone.now() - timedelta(hours=1)
+        Trip.objects.filter(pk=self.trip.pk).update(departure_time=left, arrival_time=left + timedelta(hours=2))
+        self.trip.refresh_from_db()
+        response = self.schedule(self.trip, self.trip.departure_time, left + timedelta(hours=3))
+        self.assertEqual(response.status_code, 200, response.data)
