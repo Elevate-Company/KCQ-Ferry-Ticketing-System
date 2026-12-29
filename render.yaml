@@ -47,6 +47,25 @@ services:
       # The passenger website's Vercel URL (payment return links and emails point here).
       - key: WEBSITE_URL
         sync: false
+      # The staff app's URL; forgot-password emails link to its /reset-password page.
+      - key: STAFF_APP_URL
+        value: https://staff.kcqexpress.com
+      # Email (Gmail SMTP). Without these, e-ticket and forgot-password emails are not sent.
+      - key: EMAIL_BACKEND
+        value: django.core.mail.backends.smtp.EmailBackend
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_USE_TLS
+        value: "true"
+      - key: EMAIL_HOST_USER
+        sync: false
+      # A Google App Password for EMAIL_HOST_USER, not the normal password.
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        value: KCQ Express <noreply@kcqexpress.com>
       # Fake checkout page, no real money. Change to paymongo + keys when ready.
       - key: PAYMENT_GATEWAY
         value: test

@@ -276,6 +276,17 @@ class PaymentTests(WebsiteTestBase):
         self.assertEqual(mail.outbox[0].to, ['juan@example.com'])
         self.assertEqual(len(mail.outbox[0].attachments), 4)
 
+    def test_eticket_email_has_both_templates_and_plain_names(self):
+        ref, key, r = self.pay([{'name': "Ana O'Neil", 'age_group': 'adult'}])
+        email = mail.outbox[0]
+        self.assertIn(ref, email.subject)
+        self.assertIn("Ana O'Neil", email.body)  # plain text is not HTML-escaped
+        self.assertNotIn('&#x27;', email.body)
+        html = email.alternatives[0][0]
+        self.assertEqual(email.alternatives[0][1], 'text/html')
+        self.assertIn('Your booking is confirmed', html)
+        self.assertIn('Ana O&#x27;Neil', html)  # the HTML version still escapes
+
     def test_confirm_is_idempotent(self):
         ref, key, _ = self.pay()
         with self.captureOnCommitCallbacks(execute=True):

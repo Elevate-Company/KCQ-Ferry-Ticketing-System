@@ -139,8 +139,17 @@ REST_FRAMEWORK = {
         'public': '240/min',
         'booking': '30/min',
         'lookup': '10/min',
+        'password_reset': '20/hour',
     },
 }
+
+# Rules for new passwords (forgot password and change password).
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 8}},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
 
 # Internationalization
 LANGUAGE_CODE = 'en-us'
@@ -240,7 +249,13 @@ PAYMONGO_PAYMENT_METHODS = tuple(
     code.strip() for code in os.getenv('PAYMONGO_PAYMENT_METHODS', 'gcash,paymaya,card').split(',') if code.strip()
 )
 
-# E-ticket emails. Without SMTP settings they are printed in the runserver console.
+# --- Staff app ----------------------------------------------------------------
+# Where the staff app runs; forgot-password emails link to its /reset-password page.
+STAFF_APP_URL = os.getenv('STAFF_APP_URL', 'http://localhost:3000').rstrip('/')
+# A forgot-password link stops working after this many seconds (1 hour).
+PASSWORD_RESET_TIMEOUT = int(os.getenv('PASSWORD_RESET_TIMEOUT', '3600'))
+
+# E-ticket and forgot-password emails. Without SMTP settings they are printed in the runserver console.
 EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'localhost')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))

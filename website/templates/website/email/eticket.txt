@@ -1,4 +1,4 @@
-Your booking is confirmed.
+{% autoescape off %}Your booking is confirmed.
 
 Booking reference: {{ booking.reference }}
 Total paid: {{ total }}
@@ -26,3 +26,4 @@ Before you travel
 Questions? {% if contact.hotline %}Call {{ contact.hotline }}{% endif %}{% if contact.email %}{% if contact.hotline %} or email{% else %}Email{% endif %} {{ contact.email }}{% endif %}.
 {% endif %}
 KCQ Express
+{% endautoescape %}
