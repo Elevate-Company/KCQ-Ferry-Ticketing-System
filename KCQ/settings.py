@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -255,11 +256,24 @@ STAFF_APP_URL = os.getenv('STAFF_APP_URL', 'http://localhost:3000').rstrip('/')
 # A forgot-password link stops working after this many seconds (1 hour).
 PASSWORD_RESET_TIMEOUT = int(os.getenv('PASSWORD_RESET_TIMEOUT', '3600'))
 
-# E-ticket and forgot-password emails. Without SMTP settings they are printed in the runserver console.
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+# E-ticket and forgot-password emails.
+# Live: sent through Brevo's API over HTTPS. Render's free plan blocks SMTP (ports 465/587),
+# so Gmail SMTP can't be used there. Without BREVO_API_KEY they are printed in the runserver console.
+BREVO_API_KEY = os.getenv('BREVO_API_KEY', '')
+if BREVO_API_KEY:
+    EMAIL_BACKEND = 'anymail.backends.brevo.EmailBackend'
+    ANYMAIL = {
+        'BREVO_API_KEY': BREVO_API_KEY,
+        'REQUESTS_TIMEOUT': 10,  # seconds; give up instead of waiting forever
+    }
+else:
+    EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'localhost')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'true').lower() == 'true'
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'KCQ Express <no-reply@kcq-express.co>')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'KCQ Express <noreply@mail.kcqexpress.com>')
+EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '10'))  # SMTP only (local testing)
+# Emails go out after the response (KCQ/background.py). Tests send them right away to check them.
+EMAIL_IN_BACKGROUND = 'test' not in sys.argv[1:2]

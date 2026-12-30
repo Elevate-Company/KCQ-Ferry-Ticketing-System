@@ -409,5 +409,6 @@ def confirm_booking(booking_id, *, payment_reference, method=None, gateway=''):
         if moved:
             booking.staff_note = '; '.join(f'{n}: seat {a} → {b}' for n, a, b in moved)
         booking.save()
-        transaction.on_commit(lambda: send_eticket_email(booking.pk))
+        from KCQ.background import run_in_background
+        transaction.on_commit(lambda: run_in_background(send_eticket_email, booking.pk))
     return booking

@@ -15,7 +15,7 @@ LINK_RE = re.compile(r'https://staff\.example\.com/reset-password\?uid=([^&\s]+)
 @override_settings(
     EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     STAFF_APP_URL='https://staff.example.com',
-    DEFAULT_FROM_EMAIL='KCQ Express <noreply@kcqexpress.com>',
+    DEFAULT_FROM_EMAIL='KCQ Express <noreply@mail.kcqexpress.com>',
 )
 class ForgotPasswordTests(TestCase):
     def setUp(self):
@@ -39,7 +39,7 @@ class ForgotPasswordTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         email = mail.outbox[0]
         self.assertEqual(email.to, [self.user.email])
-        self.assertEqual(email.from_email, 'KCQ Express <noreply@kcqexpress.com>')
+        self.assertEqual(email.from_email, 'KCQ Express <noreply@mail.kcqexpress.com>')
         self.assertIn('Hi Ana', email.body)
         self.assertIn('expires in 60 minutes', email.body)
         self.assertNotIn('&amp;', email.body)  # the plain-text link must not be HTML-escaped
@@ -123,3 +123,56 @@ class ForgotPasswordTests(TestCase):
         statuses = [self.ask('nobody@example.com').status_code for _ in range(21)]
         self.assertEqual(statuses[:20], [200] * 20)
         self.assertEqual(statuses[20], 429)
+
+
+@override_settings(
+    EMAIL_BACKEND='anymail.backends.test.EmailBackend',
+    STAFF_APP_URL='https://staff.example.com',
+)
+class BrevoEmailTests(TestCase):
+    """Live emails go through Anymail (Brevo)."""
+
+    def setUp(self):
+        cache.clear()
+        Account.objects.create_user('staff1', email='staff1@example.com', password='OldPassw0rd!')
+
+    def test_reset_email_goes_through_anymail(self):
+        response = APIClient().post('/api/auth/password-reset/', {'email': 'staff1@example.com'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(LINK_RE.search(mail.outbox[0].body))
+
+    def test_brevo_is_used_when_the_key_is_set(self):
+        import importlib
+        import os
+        from unittest import mock
+        from KCQ import settings as kcq_settings
+        try:
+            with mock.patch.dict(os.environ, {'BREVO_API_KEY': 'test-key'}):
+                importlib.reload(kcq_settings)
+                self.assertEqual(kcq_settings.EMAIL_BACKEND, 'anymail.backends.brevo.EmailBackend')
+                self.assertEqual(kcq_settings.ANYMAIL['BREVO_API_KEY'], 'test-key')
+                self.assertEqual(kcq_settings.ANYMAIL['REQUESTS_TIMEOUT'], 10)
+        finally:
+            importlib.reload(kcq_settings)
+
+
+class BackgroundEmailTests(TestCase):
+    @override_settings(EMAIL_IN_BACKGROUND=True)
+    def test_slow_email_does_not_hold_up_the_answer(self):
+        import threading
+        import time
+        from KCQ.background import run_in_background
+
+        release, finished = threading.Event(), threading.Event()
+
+        def slow_send():
+            release.wait(5)  # like an email service that does not answer
+            finished.set()
+
+        started = time.monotonic()
+        run_in_background(slow_send)
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertFalse(finished.is_set())
+        release.set()
+        self.assertTrue(finished.wait(2))

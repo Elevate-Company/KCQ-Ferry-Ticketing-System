@@ -152,14 +152,22 @@ class PasswordResetRequestView(PasswordResetThrottled):
         except ValidationError:
             return Response({'error': 'Enter a valid email address.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        for user in Account.objects.filter(email__iexact=email, is_active=True):
+        from KCQ.background import run_in_background
+
+        ip = client_ip(request)
+
+        def send_and_log(user):
             sent = send_reset_email(user)
             Log.objects.create(
                 user=user, action='OTHER', model_name='Account', object_id=str(user.id),
                 details=(f'Password reset link sent to {user.email}' if sent
                          else f'Password reset link to {user.email} could not be sent'),
-                ip_address=client_ip(request),
+                ip_address=ip,
             )
+
+        # Answer right away; the email goes out after, so a slow email service can't hold up the page.
+        for user in Account.objects.filter(email__iexact=email, is_active=True):
+            run_in_background(send_and_log, user)
         return Response({'message': self.SENT}, status=status.HTTP_200_OK)
 
 
