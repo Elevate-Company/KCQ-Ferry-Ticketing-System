@@ -176,3 +176,10 @@ class BackgroundEmailTests(TestCase):
         self.assertFalse(finished.is_set())
         release.set()
         self.assertTrue(finished.wait(2))
+
+
+class AdminLoginTests(TestCase):
+    def test_logging_in_at_admin_login_opens_the_admin(self):
+        Account.objects.create_superuser('boss', 'boss@example.com', 'Ferry@Boss2026')
+        response = self.client.post('/admin/login/', {'username': 'boss', 'password': 'Ferry@Boss2026'})
+        self.assertRedirects(response, '/admin/')

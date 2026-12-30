@@ -254,6 +254,9 @@ PAYMONGO_PAYMENT_METHODS = tuple(
 # Where the staff app runs; forgot-password emails link to its /reset-password page.
 STAFF_APP_URL = os.getenv('STAFF_APP_URL', 'http://localhost:3000').rstrip('/')
 # A forgot-password link stops working after this many seconds (1 hour).
+# Logging in at /admin/login/ directly (no ?next=) goes to the admin, not Django's /accounts/profile/ (404).
+LOGIN_REDIRECT_URL = '/admin/'
+
 PASSWORD_RESET_TIMEOUT = int(os.getenv('PASSWORD_RESET_TIMEOUT', '3600'))
 
 # E-ticket and forgot-password emails.
